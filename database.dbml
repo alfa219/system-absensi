@@ -1,0 +1,69 @@
+// ============================================================
+//  Presensi SMPN 2 Paliyan — Skema Database (DBML)
+//  Cara pakai: buka https://dbdiagram.io → New Diagram →
+//  hapus contoh → PASTE seluruh isi file ini. Diagram muncul otomatis.
+//  Export: menu Export → PNG / PDF / SQL.
+//
+//  Catatan: backend = Firebase Firestore (NoSQL). "Ref"/FK di sini
+//  adalah referensi LOGIS antar dokumen, bukan constraint database.
+// ============================================================
+
+Project presensi_smpn2_paliyan {
+  database_type: 'Firebase Firestore'
+  Note: 'NoSQL document DB. Relasi = referensi antar dokumen, bukan foreign key constraint.'
+}
+
+Table students {
+  id int [pk, note: 'ID internal unik']
+  nama varchar
+  nisn varchar [note: '10 digit; dipakai ortu cek kehadiran']
+  nipd varchar [note: 'nomor induk; input keypad saat lupa kartu']
+  kelas varchar [ref: > kelas.nama]
+  rfid varchar [note: 'UID kartu; "" jika belum registrasi']
+  status varchar [note: 'active | lulus | pindah']
+}
+
+Table attendance {
+  id bigint [pk, note: 'epoch milidetik']
+  student_id int [ref: > students.id]
+  device_id varchar [ref: > devices.id, note: 'ESP32-001 | MANUAL | "" ']
+  nisn varchar [note: 'denormalisasi (disalin saat tap)']
+  kelas varchar [note: 'denormalisasi']
+  ts varchar [note: 'ISO-8601, mis. 2026-06-19T07:08:00+07:00']
+  status varchar [note: 'hadir | terlambat | alpha | izin | sakit | libur']
+  kind varchar [note: 'manual(0) | masuk(1) | auto(2) = prioritas baris kanonik per hari']
+  via varchar [note: 'rfid | nipd | manual (opsional)']
+  keterangan varchar [note: 'opsional, alasan izin/sakit']
+}
+
+Table devices {
+  id varchar [pk, note: 'mis. ESP32-001 (dikirim via header X-Device-Id)']
+  lokasi varchar [note: 'mis. Pintu Gerbang Utama']
+  last_heartbeat varchar [note: 'ISO; ESP32 ping tiap 5 menit']
+}
+
+Table schedule {
+  hari varchar [pk, note: 'Senin..Sabtu (Minggu = selalu libur)']
+  "on" boolean [note: 'true = hari sekolah; false = libur']
+  masuk varchar [note: 'jam masuk, mis. 07:00']
+  late varchar [note: 'batas terlambat, mis. 07:30']
+  pulang varchar [note: 'jam pulang, mis. 13:30']
+}
+
+Table admins {
+  uid varchar [pk, note: '= UID Firebase Auth (ID dokumen)']
+  email varchar
+  nama varchar
+  role varchar
+  is_active boolean [note: 'false = akun dinonaktifkan']
+}
+
+Table kelas {
+  nama varchar [pk, note: '7A, 7B, ... — CONFIG dari file seed, BUKAN collection Firestore']
+}
+
+// --- Relasi logis (tidak tersimpan sebagai FK) ---
+// schedule  ⟷ attendance : status absensi dihitung program terhadap jadwal
+//                          berdasarkan HARI dari attendance.ts (bukan FK).
+// admins             : berdiri sendiri (autentikasi login). Entri absensi
+//                      manual memakai device_id="MANUAL", bukan uid admin.
